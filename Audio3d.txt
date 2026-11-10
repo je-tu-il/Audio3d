@@ -1,0 +1,39 @@
+Pour concevoir une architecture logicielle viable sans réinventer les briques acoustiques de base, le projet se découpe en trois couches : l'interface utilisateur, le moteur de trajectoires, et le moteur de rendu audio.
+
+### 1. Interface utilisateur (IHM)
+
+* **Canvas 3D :** Utilisation d'un moteur de rendu léger (ex. Three.js pour le web, ou Dear ImGui / JUCE OpenGL pour une application native). La scène affiche une boîte virtuelle (la pièce) ou une sphère, avec un repère central représentant l'auditeur.
+* **Représentation des sources :** Chaque piste audio correspond à une sphère colorée manipulable selon les trois axes cartésiens $(X, Y, Z)$ ou coordonnées sphériques (azimut, élévation, distance).
+* **Timeline multi-pistes :** En dessous de la vue 3D, une interface de type montage linéaire avec des points clés (*keyframes*). L'utilisateur place des marqueurs temporels associés à des positions spatiales.
+
+### 2. Moteur de trajectoires et d'interpolation
+
+Pour lier la timeline au moteur audio sans introduire de discontinuités :
+
+* **Interpolation continue :** Les déplacements lents ou rapides utilisent une interpolation linéaire ou des courbes de Bézier pour calculer la position à chaque bloc de traitement audio.
+* **Gestion des téléportations :** Pour éviter les sauts de phase et les clics numériques lors d'un saut instantané d'une position A à une position B, le moteur applique un micro-fondu croisé (*crossfade* de quelques millisecondes) entre l'ancienne et la nouvelle coordonnée.
+* **Contrôle de volume et de filtrage :**
+* Atténuation automatique selon la loi en carré inverse de la distance.
+* Filtre passe-bas dynamique simulant l'absorption de l'air sur les hautes fréquences à mesure que l'objet s'éloigne.
+
+
+
+### 3. Moteur audio sous-jacent (Open Source)
+
+Pour le traitement acoustique et la restitution :
+
+* **Format intermédiaire : Ambisonie d'ordre supérieur (HOA) :** Encoder chaque source en coordonnées ambisoniques évite d'avoir à gérer directement chaque enceinte physique.
+* **Binauralisation :** Décodage du signal ambisonique via des filtres HRTF (Head-Related Transfer Functions) pour que l'écoute au casque fournisse une localisation tridimensionnelle précise.
+* **Moteurs existants intégrables :**
+* *Option Web :* **Web Audio API** via `PannerNode` ou des bibliothèques de spatialisation comme `Resonance Audio` (open source par Google).
+* *Option Desktop / C++ :* Bibliothèque **libspatialaudio** ou le moteur de traitement de l'**IEM Plug-in Suite**.
+
+
+
+### 4. Spécifications techniques d'export
+
+Pour que le projet soit exploitable :
+
+* **Export direct :** Rendu sous forme de fichier audio stéréo binaural pour écoute universelle au casque.
+* **Export multicanal :** Fichiers 5.1.4 ou 7.1.4 pré-rendus pour systèmes d'enceintes immersifs.
+* **Export métadonnées :** Génération de fichiers de trajectoires (ex. au format standardisé ADM-OSC) permettant de réinjecter les mouvements dans des outils professionnels certifiés comme le Dolby Atmos Renderer.

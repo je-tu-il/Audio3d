@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spatialisation Audio 3D - Three.js & Web Audio API</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+            color: #eee;
+            font-family: monospace;
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(20, 20, 20, 0.85);
+            padding: 15px;
+            border: 1px solid #444;
+            border-radius: 4px;
+            z-index: 10;
+            width: 300px;
+        }
+        .control-group {
+            margin-bottom: 12px;
+        }
+        label {
+            display: block;
+            margin-bottom: 4px;
+            font-size: 12px;
+            color: #aaa;
+        }
+        button, input[type="file"], select {
+            width: 100%;
+            padding: 6px;
+            background: #222;
+            border: 1px solid #555;
+            color: #fff;
+            font-family: monospace;
+            cursor: pointer;
+            box-sizing: border-box;
+        }
+        button:hover {
+            background: #333;
+        }
+        button.active {
+            background: #005522;
+            border-color: #00aa44;
+        }
+        #coords {
+            font-size: 12px;
+            line-height: 1.5;
+            background: #000;
+            padding: 8px;
+            border: 1px solid #333;
+        }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+<div id="ui">
+    <div class="control-group">
+        <label>Source Audio</label>
+        <button id="btn-osc">Activer Oscillateur (440 Hz)</button>
+    </div>
+    <div class="control-group">
+        <label>Ou charger un fichier local</label>
+        <input type="file" id="file-input" accept="audio/*">
+    </div>
+    <div class="control-group">
+        <label>Type d'Oscillateur</label>
+        <select id="osc-type">
+            <option value="sine">Sinusoïdale (Sine)</option>
+            <option value="square">Carrée (Square)</option>
+            <option value="sawtooth" selected>Dents de scie (Sawtooth)</option>
+            <option value="triangle">Triangle</option>
+        </select>
+    </div>
+    <div class="control-group">
+        <label>Position de la source & Atténuation</label>
+        <div id="coords">
+            X: 0.00 m<br>
+            Y: 0.00 m<br>
+            Z: -2.00 m<br>
+            Distance: 2.00 m<br>
+            Gain théorique: 0.50
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { TransformControls } from 'three/addons/controls/TransformControls.js';
+
+    // --- 1. CONFIGURATION THREE.JS ---
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 4, 8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    const orbit = new OrbitControls(camera, renderer.domElement);
+    orbit.update();
+
+    // Pièce virtuelle (10m x 6m x 10m)
+    const roomGeometry = new THREE.BoxGeometry(10, 6, 10);
+    const roomEdges = new THREE.EdgesGeometry(roomGeometry);
+    const roomLines = new THREE.LineSegments(roomEdges, new THREE.LineBasicMaterial({ color: 0x444444 }));
+    roomLines.position.y = 0; // Centre à (0,0,0)
+    scene.add(roomLines);
+
+    // Grille au niveau du plan de l'auditeur (Y = 0)
+    const gridHelper = new THREE.GridHelper(10, 10, 0x333333, 0x222222);
+    scene.add(gridHelper);
+
+    // Repère central : Auditeur (Origine 0, 0, 0)
+    const listenerGroup = new THREE.Group();
+    
+    // Tête
+    const headGeo = new THREE.SphereGeometry(0.25, 16, 16);
+    const headMat = new THREE.MeshBasicMaterial({ color: 0x0088ff, wireframe: true });
+    const headMesh = new THREE.Mesh(headGeo, headMat);
+    listenerGroup.add(headMesh);
+
+    // Nez (Indicateur d'orientation vers -Z)
+    const noseGeo = new THREE.ConeGeometry(0.1, 0.3, 8);
+    const noseMat = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+    const noseMesh = new THREE.Mesh(noseGeo, noseMat);
+    noseMesh.rotation.x = -Math.PI / 2;
+    noseMesh.position.z = -0.3;
+    listenerGroup.add(noseMesh);
+
+    scene.add(listenerGroup);
+    scene.add(new THREE.AxesHelper(1));
+
+    // Source Audio (Sphère déplaçable)
+    const sourceGeo = new THREE.SphereGeometry(0.3, 32, 32);
+    const sourceMat = new THREE.MeshBasicMaterial({ color: 0xff3300, wireframe: true });
+    const sourceMesh = new THREE.Mesh(sourceGeo, sourceMat);
+    sourceMesh.position.set(0, 0, -2); // Position initiale à 2m devant l'auditeur
+    scene.add(sourceMesh);
+
+    // Contrôles de transformation (Déplacement X, Y, Z)
+    const transformControl = new TransformControls(camera, renderer.domElement);
+    transformControl.attach(sourceMesh);
+    scene.add(transformControl);
+
+    // Désactiver l'orbite caméra pendant le déplacement de la sphère
+    transformControl.addEventListener('dragging-changed', (event) => {
+        orbit.enabled = !event.value;
+    });
+
+
+    // --- 2. CONFIGURATION WEB AUDIO API ---
+    let audioCtx = null;
+    let panner = null;
+    let currentSourceNode = null;
+    let isOscillatorPlaying = false;
+    let audioBufferSource = null;
+
+    const refDistance = 1;
+    const rolloffFactor = 1;
+
+    function initAudio() {
+        if (audioCtx) return;
+        
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+
+        // Configuration de l'auditeur à (0, 0, 0), regardant vers -Z, haut vers +Y
+        const listener = audioCtx.listener;
+        if (listener.positionX) {
+            listener.positionX.value = 0;
+            listener.positionY.value = 0;
+            listener.positionZ.value = 0;
+            listener.forwardX.value = 0;
+            listener.forwardY.value = 0;
+            listener.forwardZ.value = -1;
+            listener.upX.value = 0;
+            listener.upY.value = 1;
+            listener.upZ.value = 0;
+        } else {
+            listener.setPosition(0, 0, 0);
+            listener.setOrientation(0, 0, -1, 0, 1, 0);
+        }
+
+        // Configuration du PannerNode
+        panner = audioCtx.createPanner();
+        panner.panningModel = 'HRTF';
+        panner.distanceModel = 'inverse'; // Loi en carré inverse / atténuation inverse
+        panner.refDistance = refDistance;
+        panner.maxDistance = 10000;
+        panner.rolloffFactor = rolloffFactor;
+        panner.coneInnerAngle = 360;
+
+        updatePannerPosition();
+        panner.connect(audioCtx.destination);
+    }
+
+    function stopCurrentSource() {
+        if (currentSourceNode) {
+            try {
+                currentSourceNode.stop();
+                currentSourceNode.disconnect();
+            } catch (e) {}
+            currentSourceNode = null;
+        }
+        isOscillatorPlaying = false;
+        document.getElementById('btn-osc').classList.remove('active');
+        document.getElementById('btn-osc').textContent = "Activer Oscillateur (440 Hz)";
+    }
+
+    // --- 3. GESTION DES INTERFACES AUDIO ---
+    const btnOsc = document.getElementById('btn-osc');
+    const selectOscType = document.getElementById('osc-type');
+    const fileInput = document.getElementById('file-input');
+    const coordsDisplay = document.getElementById('coords');
+
+    btnOsc.addEventListener('click', () => {
+        initAudio();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        if (isOscillatorPlaying) {
+            stopCurrentSource();
+        } else {
+            stopCurrentSource();
+            const osc = audioCtx.createOscillator();
+            osc.type = selectOscType.value;
+            osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+            osc.connect(panner);
+            osc.start();
+            
+            currentSourceNode = osc;
+            isOscillatorPlaying = true;
+            btnOsc.classList.add('active');
+            btnOsc.textContent = "Arrêter Oscillateur";
+            fileInput.value = "";
+        }
+    });
+
+    selectOscType.addEventListener('change', (e) => {
+        if (isOscillatorPlaying && currentSourceNode) {
+            currentSourceNode.type = e.target.value;
+        }
+    });
+
+    fileInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        initAudio();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        stopCurrentSource();
+
+        const arrayBuffer = await file.arrayBuffer();
+        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+
+        const source = audioCtx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.loop = true;
+        source.connect(panner);
+        source.start();
+
+        currentSourceNode = source;
+    });
+
+
+    // --- 4. SYNCHRONISATION 3D ET AUDIO ---
+    function updatePannerPosition() {
+        // Contraindre la sphère aux limites de la pièce (10x6x10)
+        sourceMesh.position.x = THREE.MathUtils.clamp(sourceMesh.position.x, -5, 5);
+        sourceMesh.position.y = THREE.MathUtils.clamp(sourceMesh.position.y, -3, 3);
+        sourceMesh.position.z = THREE.MathUtils.clamp(sourceMesh.position.z, -5, 5);
+
+        const pos = sourceMesh.position;
+
+        if (panner && audioCtx) {
+            const time = audioCtx.currentTime;
+            if (panner.positionX) {
+                panner.positionX.setTargetAtTime(pos.x, time, 0.02);
+                panner.positionY.setTargetAtTime(pos.y, time, 0.02);
+                panner.positionZ.setTargetAtTime(pos.z, time, 0.02);
+            } else {
+                panner.setPosition(pos.x, pos.y, pos.z);
+            }
+        }
+
+        // Calcul de la distance et de l'atténuation selon le modèle 'inverse'
+        const distance = pos.length();
+        const clampedDist = Math.max(distance, refDistance);
+        const gain = refDistance / (refDistance + rolloffFactor * (clampedDist - refDistance));
+
+        coordsDisplay.innerHTML = `
+            X: ${pos.x.toFixed(2)} m<br>
+            Y: ${pos.y.toFixed(2)} m<br>
+            Z: ${pos.z.toFixed(2)} m<br>
+            Distance: ${distance.toFixed(2)} m<br>
+            Gain théorique: ${gain.toFixed(2)}
+        `;
+    }
+
+    transformControl.addEventListener('change', updatePannerPosition);
+
+    // --- 5. BOUCLE DE RENDU ET REDIMENSIONNEMENT ---
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+        requestAnimationFrame(animate);
+        renderer.render(scene, camera);
+    }
+
+    animate();
+</script>
+</body>
+</html>
