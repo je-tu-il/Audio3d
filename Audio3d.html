@@ -56,7 +56,17 @@
             padding: 8px;
             border: 1px solid #333;
         }
-    </style>
+    
+    body { margin: 0; }
+    .control-group { gap: .5rem; }
+    .control-group label { line-height: 1.45; }
+    #btn-osc, #osc-type, #file-input { min-height: 44px; }
+    #file-input { max-width: 100%; }
+    :where(button, input, select):focus-visible { outline: 2px solid #a8dcff; outline-offset: 3px; }
+    @media (max-width: 640px) {
+      #osc-type, #btn-osc { width: 100%; }
+    }
+</style>
     <script type="importmap">
         {
             "imports": {
@@ -74,11 +84,11 @@
         <button id="btn-osc">Activer Oscillateur (440 Hz)</button>
     </div>
     <div class="control-group">
-        <label>Ou charger un fichier local</label>
+        <label for="file-input">Charger un fichier audio</label>
         <input type="file" id="file-input" accept="audio/*">
     </div>
     <div class="control-group">
-        <label>Type d'Oscillateur</label>
+        <label for="osc-type">Forme du signal</label>
         <select id="osc-type">
             <option value="sine">Sinusoïdale (Sine)</option>
             <option value="square">Carrée (Square)</option>
